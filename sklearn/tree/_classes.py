@@ -438,6 +438,7 @@ class BaseDecisionTree(MultiOutputMixin, BaseEstimator, metaclass=ABCMeta):
                 min_weight_leaf,
                 random_state,
                 monotonic_cst,
+                getattr(self, "_random_threshold_in_best_split", False),
             )
 
         if is_classifier(self):
@@ -1336,6 +1337,7 @@ class DecisionTreeRegressor(RegressorMixin, BaseDecisionTree):
             StrOptions({"squared_error", "absolute_error", "poisson"}),
             Hidden(Criterion),
         ],
+        "_random_threshold_in_best_split": [Hidden("boolean")],
     }
 
     def __init__(
@@ -1353,7 +1355,9 @@ class DecisionTreeRegressor(RegressorMixin, BaseDecisionTree):
         min_impurity_decrease=0.0,
         ccp_alpha=0.0,
         monotonic_cst=None,
+        _random_threshold_in_best_split=False,
     ):
+        self._random_threshold_in_best_split = _random_threshold_in_best_split
         if isinstance(criterion, str) and criterion == "friedman_mse":
             # TODO(1.11): remove support of "friedman_mse" criterion.
             criterion = "squared_error"

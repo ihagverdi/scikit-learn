@@ -20,6 +20,7 @@ of splitting strategies:
 # Authors: The scikit-learn developers
 # SPDX-License-Identifier: BSD-3-Clause
 
+from libc.math cimport nextafter
 from libc.string cimport memcpy
 
 from sklearn.utils._typedefs cimport int8_t
@@ -68,6 +69,7 @@ cdef class Splitter:
         float64_t min_weight_leaf,
         object random_state,
         const int8_t[:] monotonic_cst,
+        bint random_threshold_in_best_split=False,
     ):
         """
         Parameters
@@ -94,6 +96,10 @@ cdef class Splitter:
         monotonic_cst : const int8_t[:]
             Monotonicity constraints
 
+        random_threshold_in_best_split : bool
+            If True, sample best-split thresholds uniformly within the selected
+            open interval between adjacent feature values.
+
         """
 
         self.criterion = criterion
@@ -107,6 +113,7 @@ cdef class Splitter:
         self.random_state = random_state
         self.monotonic_cst = monotonic_cst
         self.with_monotonic_cst = monotonic_cst is not None
+        self.random_threshold_in_best_split = random_threshold_in_best_split
 
     def __getstate__(self):
         return {}
@@ -120,7 +127,8 @@ cdef class Splitter:
                              self.min_samples_leaf,
                              self.min_weight_leaf,
                              self.random_state,
-                             self.monotonic_cst), self.__getstate__())
+                             self.monotonic_cst,
+                             self.random_threshold_in_best_split), self.__getstate__())
 
     cdef int init(
         self,
@@ -318,6 +326,11 @@ cdef inline int node_split_best(
     cdef intp_t n_known_constants = parent_record.n_constant_features
     # n_total_constants = n_known_constants + n_found_constants
     cdef intp_t n_total_constants = n_known_constants
+    cdef float32_t best_non_missing_left = 0.0
+    cdef float32_t best_non_missing_right = 0.0
+    cdef bint best_split_from_non_missing_pair = False
+    cdef float64_t open_interval_left
+    cdef float64_t open_interval_right
 
     _init_split(&best_split, end)
 
@@ -456,12 +469,14 @@ cdef inline int node_split_best(
                         # We use inf as a threshold because nan <= inf is false
                         # according to IEEE 754.
                         current_split.threshold = INFINITY
+                        best_split_from_non_missing_pair = False
                     else:
-                        # Split between two non-missing values: sum of halves is
-                        # used to avoid infinite value.
-                        current_split.threshold = (
-                            feature_values[p_prev] / 2.0 + feature_values[p] / 2.0
-                        )
+                        # Defer assignment of the actual threshold until the final
+                        # best split is known.
+                        current_split.threshold = 0.0
+                        best_non_missing_left = feature_values[p_prev]
+                        best_non_missing_right = feature_values[p]
+                        best_split_from_non_missing_pair = True
 
                     # If there are no missing values in the training data, during
                     # test time, we send missing values to the branch that contains
@@ -475,6 +490,39 @@ cdef inline int node_split_best(
 
     # Reorganize into samples[start:best_split.pos] + samples[best_split.pos:end]
     if best_split.pos < end:
+        if best_split_from_non_missing_pair:
+            if splitter.random_threshold_in_best_split:
+                open_interval_left = nextafter(
+                    <float64_t>best_non_missing_left,
+                    <float64_t>best_non_missing_right,
+                )
+                open_interval_right = nextafter(
+                    <float64_t>best_non_missing_right,
+                    <float64_t>best_non_missing_left,
+                )
+
+                if open_interval_left < open_interval_right:
+                    best_split.threshold = rand_uniform(
+                        open_interval_left,
+                        open_interval_right,
+                        random_state,
+                    )
+                    if best_split.threshold <= <float64_t>best_non_missing_left:
+                        best_split.threshold = open_interval_left
+                    elif best_split.threshold >= <float64_t>best_non_missing_right:
+                        best_split.threshold = open_interval_right
+                else:
+                    # No representable interior float exists.
+                    best_split.threshold = (
+                        best_non_missing_left / 2.0 + best_non_missing_right / 2.0
+                    )
+            else:
+                # Split between two non-missing values: sum of halves is
+                # used to avoid infinite value.
+                best_split.threshold = (
+                    best_non_missing_left / 2.0 + best_non_missing_right / 2.0
+                )
+
         partitioner.partition_samples_final(
             &best_split
         )

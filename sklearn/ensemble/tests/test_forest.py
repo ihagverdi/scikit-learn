@@ -42,6 +42,7 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import GridSearchCV, cross_val_score, train_test_split
 from sklearn.svm import LinearSVC
+from sklearn.tree import DecisionTreeRegressor
 from sklearn.tree._classes import SPARSE_SPLITTERS
 from sklearn.utils._testing import (
     _convert_container,
@@ -273,6 +274,45 @@ def test_regressor_attributes(name):
     r.fit([[1, 2, 3], [4, 5, 6]], [1, 2])
     assert not hasattr(r, "classes_")
     assert not hasattr(r, "n_classes_")
+
+
+def test_random_forest_regressor_thresholds_drawn_inside_best_interval():
+    X = np.array([[0.0]] * 20 + [[1.0]] * 20)
+    y = np.array([0.0] * 20 + [1.0] * 20)
+
+    # Scope guard: standalone decision trees keep midpoint thresholds.
+    tree = DecisionTreeRegressor(max_depth=1, random_state=0).fit(X, y)
+    assert tree.tree_.threshold[0] == 0.5
+
+    forest = RandomForestRegressor(
+        n_estimators=1,
+        bootstrap=False,
+        max_features=1.0,
+        max_depth=1,
+        random_state=0,
+    ).fit(X, y)
+
+    threshold = forest.estimators_[0].tree_.threshold[0]
+    assert 0.0 < threshold < 1.0
+    assert threshold != tree.tree_.threshold[0]
+
+
+def test_random_forest_regressor_threshold_sampling_is_reproducible():
+    rng = np.random.RandomState(0)
+    X = rng.randint(0, 4, size=(200, 1)).astype(float)
+    y = rng.randn(200)
+
+    params = dict(
+        n_estimators=5,
+        max_depth=3,
+        bootstrap=False,
+        random_state=42,
+    )
+    forest_1 = RandomForestRegressor(**params).fit(X, y)
+    forest_2 = RandomForestRegressor(**params).fit(X, y)
+
+    for tree_1, tree_2 in zip(forest_1.estimators_, forest_2.estimators_):
+        assert_array_equal(tree_1.tree_.threshold, tree_2.tree_.threshold)
 
 
 @pytest.mark.parametrize("name", FOREST_CLASSIFIERS)

@@ -39,6 +39,7 @@ cdef class Splitter:
 
     cdef object random_state             # Random state
     cdef uint32_t rand_r_state           # sklearn_rand_r random number state
+    cdef bint random_threshold_in_best_split
 
     cdef intp_t[::1] samples             # Sample indices in X, y
     cdef intp_t n_samples                # X.shape[0]

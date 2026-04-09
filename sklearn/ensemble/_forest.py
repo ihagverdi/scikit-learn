@@ -1582,8 +1582,11 @@ class RandomForestRegressor(ForestRegressor):
     A random forest is a meta estimator that fits a number of decision tree
     regressors on various sub-samples of the dataset and uses averaging to
     improve the predictive accuracy and control over-fitting.
-    Trees in the forest use the best split strategy, i.e. equivalent to passing
-    `splitter="best"` to the underlying :class:`~sklearn.tree.DecisionTreeRegressor`.
+    Trees in the forest use the best split-position strategy from
+    :class:`~sklearn.tree.DecisionTreeRegressor` with ``splitter="best"``.
+    For real-valued features, the threshold corresponding to the selected best
+    split position is then sampled uniformly at random in the open interval
+    between the two adjacent feature values defining that position.
     The sub-sample size is controlled with the `max_samples` parameter if
     `bootstrap=True` (default), otherwise the whole dataset is used to build
     each tree.
@@ -1786,6 +1789,9 @@ class RandomForestRegressor(ForestRegressor):
 
         .. versionadded:: 1.4
 
+    _random_threshold_in_best_split : bool, default=True
+        Whether to randomly sample the threshold in the best split position for real-valued features. If False, the threshold is set to the midpoint between the two adjacent feature values defining the best split position.
+
     Attributes
     ----------
     estimator_ : :class:`~sklearn.tree.DecisionTreeRegressor`
@@ -1913,9 +1919,10 @@ class RandomForestRegressor(ForestRegressor):
         ccp_alpha=0.0,
         max_samples=None,
         monotonic_cst=None,
+        _random_threshold_in_best_split=True,
     ):
         super().__init__(
-            estimator=DecisionTreeRegressor(),
+            estimator=DecisionTreeRegressor(_random_threshold_in_best_split=_random_threshold_in_best_split),
             n_estimators=n_estimators,
             estimator_params=(
                 "criterion",
@@ -1959,6 +1966,7 @@ class RandomForestRegressor(ForestRegressor):
         self.min_impurity_decrease = min_impurity_decrease
         self.ccp_alpha = ccp_alpha
         self.monotonic_cst = monotonic_cst
+        self._random_threshold_in_best_split = _random_threshold_in_best_split
 
 
 class ExtraTreesClassifier(ForestClassifier):
